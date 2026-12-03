@@ -57,7 +57,7 @@ class Llm::BaseAiService
 
   def setup_model
     route = feature_route
-    return apply_model_route(route) if account_override_route?(route) || installation_override_route?(route) || captain_assistant?
+    return apply_model_route(route) if route_ahead_of_installation_model?(route)
 
     if @fallback_model.present?
       return apply_model_route(model: @fallback_model, provider: Llm::Models.provider_for(@fallback_model), source: :fallback)
@@ -72,6 +72,10 @@ class Llm::BaseAiService
     end
 
     apply_model_route(route || { model: DEFAULT_MODEL, provider: Llm::Models.provider_for(DEFAULT_MODEL), source: :default })
+  end
+
+  def route_ahead_of_installation_model?(route)
+    account_override_route?(route) || installation_override_route?(route) || captain_assistant? || cloud_copilot_workflows?
   end
 
   def feature_route
@@ -90,6 +94,12 @@ class Llm::BaseAiService
 
   def captain_assistant?
     @llm_feature.to_s == 'assistant' && @llm_account&.feature_enabled?('captain_integration')
+  end
+
+  # On Cloud, Copilot workflows uses its own config/llm.yml default. Self-hosted installs keep the Super Admin model,
+  # because their endpoint may not serve that default.
+  def cloud_copilot_workflows?
+    @llm_feature.to_s == 'copilot_workflows' && ChatwootApp.chatwoot_cloud?
   end
 
   def installation_model

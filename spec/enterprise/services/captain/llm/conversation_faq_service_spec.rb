@@ -45,10 +45,10 @@ RSpec.describe Captain::Llm::ConversationFaqService do
       end
 
       it 'uses the global installation model for conversation FAQ generation on self-hosted installations' do
-        InstallationConfig.find_or_initialize_by(name: 'CAPTAIN_OPEN_AI_MODEL').update!(value: 'gpt-5-mini')
+        InstallationConfig.find_or_initialize_by(name: 'CAPTAIN_OPEN_AI_MODEL').update!(value: 'gpt-5.1')
 
         expect(RubyLLM).to receive(:chat).with(
-          model: 'gpt-5-mini', protocol: :responses, provider: 'openai', assume_model_exists: true
+          model: 'gpt-5.1', protocol: :responses, provider: 'openai', assume_model_exists: true
         ).and_return(mock_chat)
 
         described_class.new(captain_assistant, conversation).generate_suggestions
