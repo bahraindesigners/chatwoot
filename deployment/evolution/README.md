@@ -10,7 +10,7 @@ and API inbox. Pair it as a linked device while leaving its phone app installed.
 
 ## Start the service
 
-The optional Compose file builds `chatwoot-evolution:2.3.7-chatwoot.1` from the
+The optional Compose file builds `chatwoot-evolution:2.3.7-chatwoot.2` from the
 immutable upstream 2.3.7 runtime and a checksum-verified source archive. Its patch
 keeps routing configuration local to each operation, detects previously accepted
 message IDs, and reports confirmed delivery failures without resending uncertain
@@ -148,6 +148,12 @@ assigned Chatwoot agent, and reconnection after restarting `evolution-api`. Thes
 are acceptance checks; a healthy container alone does not establish delivery.
 
 ## Connection and delivery recovery
+
+New WhatsApp delivery acknowledgments for outgoing messages update the corresponding
+Chatwoot message to `delivered`, which shows the second checkmark. A WhatsApp server
+acknowledgment alone does not mark the message delivered. Deploy the updated Evolution
+companion image to enable this for existing paired inboxes. Previously stored receipts
+are not replayed on upgrade.
 
 The dashboard polls current connection state and the current QR while pairing.
 It also checks whether Evolution's stored Chatwoot authorization still belongs to

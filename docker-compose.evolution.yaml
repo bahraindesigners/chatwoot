@@ -2,7 +2,7 @@
 # It can also run alone under a separate Compose project (see deployment/evolution/README.md).
 services:
   evolution-api:
-    image: chatwoot-evolution:2.3.7-chatwoot.1
+    image: chatwoot-evolution:2.3.7-chatwoot.2
     build:
       context: ./deployment/evolution
     restart: unless-stopped
