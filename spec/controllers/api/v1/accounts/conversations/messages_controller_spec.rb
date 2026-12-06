@@ -550,6 +550,19 @@ RSpec.describe 'Conversation Messages API', type: :request do
           ), params: { status: 'failed', external_error: 'err123' }, headers: agent.create_new_auth_token, as: :json
         end
 
+        it 'marks an outgoing message delivered when the provider sends a receipt with its API token' do
+          message.update!(message_type: :outgoing)
+          patch api_v1_account_conversation_message_url(
+            account_id: account.id,
+            conversation_id: conversation.display_id,
+            id: message.id
+          ), params: { status: 'delivered' }, headers: { api_access_token: agent.access_token.token }, as: :json
+
+          expect(response).to have_http_status(:ok)
+          expect(message.reload.status).to eq('delivered')
+          expect(response.parsed_body['status']).to eq('delivered')
+        end
+
         it 'updates status to failed with external_error' do
           patch api_v1_account_conversation_message_url(
             account_id: account.id,

@@ -1,0 +1,129 @@
+diff --git a/src/api/integrations/channel/whatsapp/whatsapp.baileys.service.ts b/src/api/integrations/channel/whatsapp/whatsapp.baileys.service.ts
+index 7bf1ecb..0556d41 100644
+--- a/src/api/integrations/channel/whatsapp/whatsapp.baileys.service.ts
++++ b/src/api/integrations/channel/whatsapp/whatsapp.baileys.service.ts
+@@ -924,6 +924,14 @@ export class BaileysStartupService extends ChannelStartupService {
+     },
+   };
+ 
++  public async hasDeliveryReceipt(messageId: string): Promise<boolean> {
++    return !!(await this.baileysCache.get(this.messageUpdateCacheKey(messageId, proto.WebMessageInfo.Status.DELIVERY_ACK)));
++  }
++
++  private messageUpdateCacheKey(messageId: string | undefined, messageStatus: number | undefined): string {
++    return `${this.instance.id}_${messageId}_${messageStatus}`;
++  }
++
+   private readonly messageHandle = {
+     'messaging-history.set': async ({
+       messages,
+@@ -1566,7 +1574,7 @@ export class BaileysStartupService extends ChannelStartupService {
+           continue;
+         }
+ 
+-        const updateKey = `${this.instance.id}_${key.id}_${update.status}`;
++        const updateKey = this.messageUpdateCacheKey(key.id, update.status);
+ 
+         const cached = await this.baileysCache.get(updateKey);
+ 
+@@ -1708,6 +1716,19 @@ export class BaileysStartupService extends ChannelStartupService {
+             await this.prismaRepository.messageUpdate.create({ data: messageData });
+           }
+ 
++          if (
++            key.fromMe &&
++            update.status === proto.WebMessageInfo.Status.DELIVERY_ACK &&
++            message.keyId === key.id &&
++            this.configService.get<Chatwoot>('CHATWOOT').ENABLED &&
++            this.localChatwoot?.enabled
++          ) {
++            void this.chatwootService.reportDeliveryReceipt(
++              { instanceName: this.instance.name, instanceId: this.instanceId },
++              { messageId: findMessage?.chatwootMessageId, conversationId: findMessage?.chatwootConversationId },
++            );
++          }
++
+           const existingChat = await this.prismaRepository.chat.findFirst({
+             where: { instanceId: this.instanceId, remoteJid: message.remoteJid },
+           });
+diff --git a/src/api/integrations/chatbot/chatwoot/delivery-receipt.ts b/src/api/integrations/chatbot/chatwoot/delivery-receipt.ts
+new file mode 100644
+index 0000000..26d5b76
+--- /dev/null
++++ b/src/api/integrations/chatbot/chatwoot/delivery-receipt.ts
+@@ -0,0 +1,27 @@
++const CHATWOOT_RECEIPT_TIMEOUT_MS = 5000;
++
++export async function sendChatwootDeliveryReceipt(
++  chatwootUrl: string,
++  accessToken: string,
++  accountId: string,
++  conversationId: number,
++  messageId: number,
++): Promise<void> {
++  const baseUrl = chatwootUrl.replace(/\/+$/, '');
++  const url = `${baseUrl}/api/v1/accounts/${accountId}/conversations/${conversationId}/messages/${messageId}`;
++  const response = await fetch(url, {
++    method: 'PATCH',
++    headers: {
++      api_access_token: accessToken,
++      'Content-Type': 'application/json',
++    },
++    body: JSON.stringify({ status: 'delivered' }),
++    redirect: 'error',
++    signal: AbortSignal.timeout(CHATWOOT_RECEIPT_TIMEOUT_MS),
++  });
++
++  await response.body?.cancel();
++  if (!response.ok) {
++    throw new Error(`Chatwoot returned HTTP ${response.status}`);
++  }
++}
+diff --git a/src/api/integrations/chatbot/chatwoot/services/chatwoot.service.ts b/src/api/integrations/chatbot/chatwoot/services/chatwoot.service.ts
+index 5b780e6..04d7ebe 100644
+--- a/src/api/integrations/chatbot/chatwoot/services/chatwoot.service.ts
++++ b/src/api/integrations/chatbot/chatwoot/services/chatwoot.service.ts
+@@ -11,6 +11,7 @@ import { Chatwoot, ConfigService, Database, HttpServer } from '@config/env.confi
+ import { Logger } from '@config/logger.config';
+ import { InternalServerErrorException } from '@exceptions';
+ import { ChatwootDeliveryError } from '../chatwoot-delivery-error';
++import { sendChatwootDeliveryReceipt } from '../delivery-receipt';
+ import ChatwootClient, {
+   ChatwootAPIConfig,
+   contact,
+@@ -1650,6 +1651,14 @@ export class ChatwootService {
+ 
+     this.logger.verbose(`Update result: ${result} rows affected`);
+ 
++    // A receipt can arrive before the outgoing message is linked to Chatwoot.
++    if (result > 0 && key.fromMe) {
++      const waInstance = this.waMonitor.waInstances[instance.instanceName];
++      if (await waInstance?.hasDeliveryReceipt?.(key.id)) {
++        void this.reportDeliveryReceipt(instance, chatwootMessageIds);
++      }
++    }
++
+     if (this.isImportHistoryAvailable()) {
+       try {
+         await chatwootImport.updateMessageSourceID(chatwootMessageIds.messageId, key.id);
+@@ -1659,6 +1668,20 @@ export class ChatwootService {
+     }
+   }
+ 
++  public async reportDeliveryReceipt(instance: InstanceDto, { conversationId, messageId }: ChatwootMessage): Promise<void> {
++    if (!conversationId || !messageId) return;
++
++    try {
++      const provider = await this.getProvider(instance);
++      if (!provider?.enabled) return;
++
++      await sendChatwootDeliveryReceipt(provider.url, provider.token, provider.accountId, conversationId, messageId);
++    } catch (error) {
++      const reason = error instanceof Error ? error.message : 'unknown error';
++      this.logger.warn(`Could not report delivery to Chatwoot for message ${messageId}: ${reason}`);
++    }
++  }
++
+   private async getMessageByKeyId(instance: InstanceDto, keyId: string): Promise<MessageModel> {
+     // Use raw SQL query to avoid JSON path issues with Prisma
+     const messages = await this.prismaRepository.$queryRaw`
